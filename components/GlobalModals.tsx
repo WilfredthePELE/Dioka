@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import Image from "next/image";
 import { shouldBypassImageOptimization } from "@/lib/image-source";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Check,
@@ -35,20 +34,18 @@ import { ItemCustomizerSelector } from "@/components/ItemCustomizerSelector";
 import type { AtelierColor } from "@/lib/products";
 
 export function GlobalModals() {
-  const router = useRouter();
   const {
     catalog,
+    catalogLoaded,
     showToast,
     cart,
     cartCount,
     subtotal,
-    currency,
     formatPrice,
     cartOpen,
     setCartOpen,
     changeQuantity,
     removeFromCart,
-    clearCart,
     addToCart,
     toast,
     selectedProduct,
@@ -64,8 +61,6 @@ export function GlobalModals() {
     setAccountModalOpen,
     setAccountModalTab,
     isCartSyncing,
-    supabaseModalOpen,
-    setSupabaseModalOpen,
     currencyConverterModalOpen,
     setCurrencyConverterModalOpen,
   } = useStore();
@@ -94,26 +89,38 @@ export function GlobalModals() {
     zip: "",
     country: "",
   });
+  const [checkoutTouched, setCheckoutTouched] = useState<Record<keyof typeof checkoutForm, boolean>>({
+    name: false,
+    email: false,
+    address: false,
+    city: false,
+    state: false,
+    zip: false,
+    country: false,
+  });
 
-  React.useEffect(() => {
-    if (!user) return;
-    setCheckoutForm((current) => ({
-      ...current,
-      name: current.name || user.name,
-      email: current.email || user.email,
-      address: current.address || user.shippingAddress?.street || "",
-      city: current.city || user.shippingAddress?.city || "",
-      zip: current.zip || user.shippingAddress?.postalCode || "",
-      country: current.country || user.shippingAddress?.country || "",
-    }));
-  }, [user]);
+  const resetQuickViewOptions = () => {
+    setModalSize("");
+    setModalColor("Cognac");
+    setModalLeather("Full-Grain");
+    setModalShape("The Classic");
+    setModalMonogram("");
+    setModalQuantity(1);
+  };
 
-  const activeName = user?.name || checkoutForm.name;
-  const activeEmail = user?.email || checkoutForm.email;
-  const activeAddress = user?.shippingAddress?.street || checkoutForm.address;
-  const activeCity = user?.shippingAddress?.city || checkoutForm.city;
-  const activeZip = user?.shippingAddress?.postalCode || checkoutForm.zip;
-  const activeCountry = user?.shippingAddress?.country || checkoutForm.country;
+  const updateCheckoutField = (field: keyof typeof checkoutForm, value: string) => {
+    setCheckoutTouched((current) => ({ ...current, [field]: true }));
+    setCheckoutForm((current) => ({ ...current, [field]: value }));
+  };
+
+  // The saved profile only provides checkout defaults. Customers can correct
+  // delivery details for this order without changing their account profile.
+  const activeName = checkoutTouched.name ? checkoutForm.name : user?.name || checkoutForm.name;
+  const activeEmail = checkoutTouched.email ? checkoutForm.email : user?.email || checkoutForm.email;
+  const activeAddress = checkoutTouched.address ? checkoutForm.address : user?.shippingAddress?.street || checkoutForm.address;
+  const activeCity = checkoutTouched.city ? checkoutForm.city : user?.shippingAddress?.city || checkoutForm.city;
+  const activeZip = checkoutTouched.zip ? checkoutForm.zip : user?.shippingAddress?.postalCode || checkoutForm.zip;
+  const activeCountry = checkoutTouched.country ? checkoutForm.country : user?.shippingAddress?.country || checkoutForm.country;
 
   const handleTrackOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -291,37 +298,43 @@ export function GlobalModals() {
               <div className="cart-items">
                 {cart.map((item) => {
                   const product = catalog.find((p) => p.id === item.id);
-                  if (!product) return null;
-                  const maxQty = product.stockQuantity ?? 10;
+                  const displayProduct = product ?? {
+                    ...item,
+                    position: "center center",
+                    sizes: [item.size],
+                  };
+                  const maxQty = product?.stockQuantity ?? 10;
+                  const unavailable = catalogLoaded && (!product || !product.inStock || maxQty < item.quantity);
                   return (
                     <div className="cart-item" key={item.itemKey || item.id + item.size}>
                       <div className="cart-item-image">
-                        <Image src={product.image} alt={product.name} fill sizes="100px" unoptimized={shouldBypassImageOptimization(product.image)} style={{ objectPosition: product.position }} />
+                        <Image src={displayProduct.image} alt={displayProduct.name} fill sizes="100px" unoptimized={shouldBypassImageOptimization(displayProduct.image)} style={{ objectPosition: displayProduct.position }} />
                       </div>
                       <div className="cart-item-info">
-                        <p>{product.category}</p>
+                        <p>{displayProduct.category}</p>
                         <Link
-                          href={`/products/${product.id}`}
+                          href={`/products/${displayProduct.id}`}
                           onClick={() => setCartOpen(false)}
                           style={{ textDecoration: "none", color: "inherit" }}
                         >
-                          <h3 style={{ margin: "2px 0 4px" }}>{product.name}</h3>
+                          <h3 style={{ margin: "2px 0 4px" }}>{displayProduct.name}</h3>
                         </Link>
                         <span style={{ fontSize: "11px", color: "#444", display: "block", lineHeight: "1.4" }}>
-                          Size: {item.size} · <strong>{item.color || product.color}</strong>
+                          Size: {item.size} · <strong>{item.color || displayProduct.color}</strong>
                         </span>
                         <span style={{ fontSize: "10.5px", color: "#666", display: "block" }}>
                           {item.leather || "Full-Grain"} · {item.shape || "The Classic"}
                           {item.monogram ? ` · [Gold Monogram: ${item.monogram}]` : ""}
                         </span>
                         {item.designReference && <span className="cart-reference-note">Private design reference attached</span>}
+                        {unavailable && <span className="cart-unavailable-note">This item is no longer available in the selected quantity. Update or remove it to continue.</span>}
 
                         <div style={{ display: "flex", alignItems: "center", gap: "12px", marginTop: "10px" }}>
                           <div className="quantity">
                             <button
                               type="button"
                               onClick={() => changeQuantity(item.itemKey || item.id, item.size, -1)}
-                              aria-label="Decrease quantity"
+                              aria-label={`Decrease quantity of ${item.name}`}
                             >
                               <Minus size={13} />
                             </button>
@@ -329,8 +342,8 @@ export function GlobalModals() {
                             <button
                               type="button"
                               onClick={() => changeQuantity(item.itemKey || item.id, item.size, 1)}
-                              disabled={item.quantity >= maxQty}
-                              aria-label="Increase quantity"
+                              disabled={item.quantity >= maxQty || unavailable}
+                              aria-label={`Increase quantity of ${item.name}`}
                               style={{ opacity: item.quantity >= maxQty ? 0.4 : 1 }}
                             >
                               <Plus size={13} />
@@ -348,12 +361,13 @@ export function GlobalModals() {
                               padding: "4px",
                             }}
                             title="Remove from bag"
+                            aria-label={`Remove ${item.name} from bag`}
                           >
                             <Trash2 size={15} />
                           </button>
                         </div>
                       </div>
-                      <strong>{formatPrice(product.price * item.quantity)}</strong>
+                      <strong>{formatPrice(displayProduct.price * item.quantity)}</strong>
                     </div>
                   );
                 })}
@@ -369,6 +383,12 @@ export function GlobalModals() {
                   <Check size={14} color="#123d32" /> Free Worldwide Express Shipping Included
                 </div>
 
+                {isCartSyncing && <p className="cart-sync-note" role="status">Saving your bag…</p>}
+                {catalogLoaded && cart.some((item) => {
+                  const product = catalog.find((entry) => entry.id === item.id);
+                  return !product || !product.inStock || (product.stockQuantity ?? 0) < item.quantity;
+                }) && <p className="cart-unavailable-note" role="alert">Please update unavailable items before checkout.</p>}
+
                 <button
                   type="button"
                   className="dark-button checkout-button"
@@ -376,9 +396,17 @@ export function GlobalModals() {
                     setCartOpen(false);
                     setCheckoutModalOpen(true);
                   }}
+                  disabled={isCartSyncing || (catalogLoaded && cart.some((item) => {
+                    const product = catalog.find((entry) => entry.id === item.id);
+                    return !product || !product.inStock || (product.stockQuantity ?? 0) < item.quantity;
+                  }))}
                   style={{ cursor: "pointer", width: "100%", justifyContent: "center" }}
                 >
-                  Proceed to Checkout <ArrowRight size={17} />
+                  {isCartSyncing ? "Saving your bag…" : "Proceed to Checkout"} <ArrowRight size={17} />
+                </button>
+
+                <button type="button" className="continue-shopping" onClick={() => setCartOpen(false)}>
+                  Continue shopping
                 </button>
 
                 <div style={{ textAlign: "center", marginTop: "10px" }}>
@@ -400,7 +428,10 @@ export function GlobalModals() {
       <Dialog
         open={selectedProduct !== null}
         onOpenChange={(open) => {
-          if (!open) setSelectedProduct(null);
+          if (!open) {
+            setSelectedProduct(null);
+            resetQuickViewOptions();
+          }
         }}
       >
         <DialogContent className="product-dialog" showCloseButton={true}>
@@ -433,9 +464,13 @@ export function GlobalModals() {
 
                 {/* Stock indicator */}
                 <div style={{ margin: "2px 0 16px", fontSize: "13px", fontWeight: 600 }}>
-                  <span style={{ color: "#166534", display: "flex", alignItems: "center", gap: 6 }}>
-                    <Check size={16} /> In Stock · Ready to ship today
-                  </span>
+                  {selectedProduct.inStock !== false && (selectedProduct.stockQuantity ?? 10) > 0 ? (
+                    <span style={{ color: "#166534", display: "flex", alignItems: "center", gap: 6 }}>
+                      <Check size={16} /> {(selectedProduct.stockQuantity ?? 10) <= 3 ? `Only ${selectedProduct.stockQuantity} left` : "In stock · Ready to ship"}
+                    </span>
+                  ) : (
+                    <span style={{ color: "#9b3a32" }}>Currently out of stock</span>
+                  )}
                 </div>
 
                 {/* Bespoke Atelier Customizer: Colour, Choice of Leather, Shape of Design */}
@@ -495,6 +530,7 @@ export function GlobalModals() {
                     <button
                       type="button"
                       onClick={() => setModalQuantity((q) => Math.min((selectedProduct.stockQuantity ?? 10), q + 1))}
+                      disabled={modalQuantity >= (selectedProduct.stockQuantity ?? 10) || selectedProduct.inStock === false}
                       aria-label="Increase quantity"
                     >
                       <Plus size={13} />
@@ -505,6 +541,7 @@ export function GlobalModals() {
                     type="button"
                     className="dark-button add-to-bag"
                     style={{ flex: 1, justifyContent: "center" }}
+                    disabled={selectedProduct.inStock === false || (selectedProduct.stockQuantity ?? 10) < 1}
                     onClick={() => {
                       addToCart(selectedProduct, modalSize || selectedProduct.sizes[0], modalQuantity, {
                         color: modalColor,
@@ -513,9 +550,12 @@ export function GlobalModals() {
                         monogram: modalMonogram.trim(),
                       });
                       setSelectedProduct(null);
+                      resetQuickViewOptions();
                     }}
                   >
-                    Add to Cart — {formatPrice(selectedProduct.price * modalQuantity)}
+                    {selectedProduct.inStock === false || (selectedProduct.stockQuantity ?? 10) < 1
+                      ? "Out of stock"
+                      : `Add to Cart — ${formatPrice(selectedProduct.price * modalQuantity)}`}
                     <ShoppingBag size={17} style={{ marginLeft: "8px" }} />
                   </button>
                 </div>
@@ -523,7 +563,10 @@ export function GlobalModals() {
                 <div style={{ marginTop: "14px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <Link
                     href={`/products/${selectedProduct.id}`}
-                    onClick={() => setSelectedProduct(null)}
+                    onClick={() => {
+                      setSelectedProduct(null);
+                      resetQuickViewOptions();
+                    }}
                     style={{
                       fontSize: "13px",
                       fontWeight: 600,
@@ -545,7 +588,7 @@ export function GlobalModals() {
 
       {/* CHECKOUT MODAL */}
       <Dialog open={checkoutModalOpen} onOpenChange={setCheckoutModalOpen}>
-        <DialogContent style={{ maxWidth: "560px", padding: "32px", background: "#fff" }} showCloseButton={true}>
+        <DialogContent className="checkout-dialog" showCloseButton={true}>
           <DialogTitle style={{ fontFamily: "var(--dioka-font)", fontSize: "30px", color: "#123d32", margin: "0 0 4px" }}>
             Express Checkout
           </DialogTitle>
@@ -562,8 +605,9 @@ export function GlobalModals() {
                 <input
                   type="text"
                   required
-                  value={checkoutForm.name}
-                  onChange={(e) => setCheckoutForm({ ...checkoutForm, name: e.target.value })}
+                  autoComplete="name"
+                  value={activeName}
+                  onChange={(e) => updateCheckoutField("name", e.target.value)}
                   style={{ width: "100%", padding: "10px", border: "1px solid #d8e0d9", fontSize: "14px" }}
                 />
               </div>
@@ -575,8 +619,9 @@ export function GlobalModals() {
                 <input
                   type="email"
                   required
-                  value={checkoutForm.email}
-                  onChange={(e) => setCheckoutForm({ ...checkoutForm, email: e.target.value })}
+                  autoComplete="email"
+                  value={activeEmail}
+                  onChange={(e) => updateCheckoutField("email", e.target.value)}
                   style={{ width: "100%", padding: "10px", border: "1px solid #d8e0d9", fontSize: "14px" }}
                 />
               </div>
@@ -588,8 +633,9 @@ export function GlobalModals() {
                 <input
                   type="text"
                   required
-                  value={checkoutForm.address}
-                  onChange={(e) => setCheckoutForm({ ...checkoutForm, address: e.target.value })}
+                  autoComplete="street-address"
+                  value={activeAddress}
+                  onChange={(e) => updateCheckoutField("address", e.target.value)}
                   style={{ width: "100%", padding: "10px", border: "1px solid #d8e0d9", fontSize: "14px" }}
                 />
               </div>
@@ -602,8 +648,9 @@ export function GlobalModals() {
                   <input
                     type="text"
                     required
-                    value={checkoutForm.city}
-                    onChange={(e) => setCheckoutForm({ ...checkoutForm, city: e.target.value })}
+                    autoComplete="address-level2"
+                    value={activeCity}
+                    onChange={(e) => updateCheckoutField("city", e.target.value)}
                     style={{ width: "100%", padding: "10px", border: "1px solid #d8e0d9", fontSize: "14px" }}
                   />
                 </div>
@@ -614,15 +661,16 @@ export function GlobalModals() {
                   <input
                     type="text"
                     required
-                    value={checkoutForm.zip}
-                    onChange={(e) => setCheckoutForm({ ...checkoutForm, zip: e.target.value })}
+                    autoComplete="postal-code"
+                    value={activeZip}
+                    onChange={(e) => updateCheckoutField("zip", e.target.value)}
                     style={{ width: "100%", padding: "10px", border: "1px solid #d8e0d9", fontSize: "14px" }}
                   />
                 </div>
               </div>
               <div>
                 <label style={{ display: "block", fontSize: "11px", fontWeight: 700, textTransform: "uppercase", marginBottom: "4px" }}>Country</label>
-                <input type="text" required autoComplete="country-name" value={checkoutForm.country} onChange={(e) => setCheckoutForm({ ...checkoutForm, country: e.target.value })} style={{ width: "100%", padding: "10px", border: "1px solid #d8e0d9", fontSize: "14px" }} />
+              <input type="text" required autoComplete="country-name" value={activeCountry} onChange={(e) => updateCheckoutField("country", e.target.value)} style={{ width: "100%", padding: "10px", border: "1px solid #d8e0d9", fontSize: "14px" }} />
               </div>
             </div>
 
