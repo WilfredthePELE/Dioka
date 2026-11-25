@@ -2,7 +2,6 @@
 import { CmsLink, CmsText } from "@/components/SiteControls";
 
 import React, { useState } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Menu,

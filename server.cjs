@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- cPanel Passenger loads this CommonJS entry point. */
 // Truehost/cPanel Passenger entry point. Install and build on the hosting server.
 process.env.NODE_ENV = 'production';
 const http = require('node:http');

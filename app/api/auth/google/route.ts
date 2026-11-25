@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { z } from "zod";
-import { beginGoogle, googleReady, googleConfig } from "@/lib/google-auth";
+import { beginGoogle, googleReady } from "@/lib/google-auth";
 import { assertOrigin, bodyJson, failure, limit, HttpError } from "@/lib/http";
 import { cartSchema, getUserFromSession } from "@/lib/auth-storage";
 import { beginSupabaseGoogle, supabaseGoogleSelected, supabaseGoogleReady, authOrigin } from "@/lib/supabase-google";

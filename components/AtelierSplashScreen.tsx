@@ -1,14 +1,18 @@
 "use client";
-import {useCallback,useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from "react";
 import {usePathname} from "next/navigation";
 import {ArrowRight} from "lucide-react";
 import {CmsImage,CmsVideo} from "@/components/SiteControls";
 import "./atelier-intro.css";
+const subscribeReducedMotion=(callback:()=>void)=>{const query=window.matchMedia("(prefers-reduced-motion: reduce)");query.addEventListener("change",callback);return()=>query.removeEventListener("change",callback)};
+const getReducedMotion=()=>window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const getServerReducedMotion=()=>false;
 export function AtelierSplashScreen(){
  const pathname=usePathname(),dialog=useRef<HTMLDialogElement>(null),video=useRef<HTMLVideoElement>(null);
- const [visible,setVisible]=useState(false),[fading,setFading]=useState(false),[reduced,setReduced]=useState(false),[failed,setFailed]=useState(false),[ready,setReady]=useState(false);
+ const [visible,setVisible]=useState(false),[fading,setFading]=useState(false),[failed,setFailed]=useState(false),[ready,setReady]=useState(false);
+ const reduced=useSyncExternalStore(subscribeReducedMotion,getReducedMotion,getServerReducedMotion);
  const enter=useCallback(()=>{try{sessionStorage.setItem("dioka_splash_viewed","true")}catch{}setFading(true);},[]);
- useEffect(()=>{setReduced(matchMedia("(prefers-reduced-motion: reduce)").matches);if(pathname!=="/")return;const timer=setTimeout(()=>{try{if(!sessionStorage.getItem("dioka_splash_viewed"))setVisible(true)}catch{}},10);return()=>clearTimeout(timer);},[pathname]);
+ useEffect(()=>{if(pathname!=="/")return;const timer=setTimeout(()=>{try{if(!sessionStorage.getItem("dioka_splash_viewed"))setVisible(true)}catch{}},10);return()=>clearTimeout(timer);},[pathname]);
  useEffect(()=>{const replay=()=>{setFading(false);setVisible(true);setFailed(false);setReady(false);};window.addEventListener("show-atelier-splash",replay);return()=>window.removeEventListener("show-atelier-splash",replay);},[]);
  useEffect(()=>{if(!visible)return;const previous=document.activeElement as HTMLElement|null,overflow=document.body.style.overflow;document.body.style.overflow="hidden";dialog.current?.showModal();video.current?.play().catch(()=>{});const timer=setTimeout(enter,reduced?1800:6500);return()=>{clearTimeout(timer);document.body.style.overflow=overflow;previous?.focus();};},[visible,reduced,enter]);
  useEffect(()=>{if(!fading)return;const timer=setTimeout(()=>{setVisible(false);setFading(false)},450);return()=>clearTimeout(timer);},[fading]);

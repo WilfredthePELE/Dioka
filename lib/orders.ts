@@ -1,5 +1,5 @@
 import { readState, mutateState, atomicStates, listStates } from "@/lib/persistence";
-import { adminListProducts, adminGetProduct, settleInventory } from "@/lib/admin";
+import { adminGetProduct, settleInventory } from "@/lib/admin";
 import { HttpError } from "@/lib/http";
 import { z } from "zod";
 import { cartSchema, applyPurchaseToCart, type StoredCartItem } from "@/lib/auth-storage";

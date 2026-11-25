@@ -34,18 +34,21 @@ export async function database() {
   })(); return local;
 }
 type Row = {key:string;value:unknown;version:number;updated_at?:string};
+// Each atomic transaction coordinates heterogeneous JSON records by key.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Callers narrow the transaction rows to their stored record shape.
+type MutableStateRows = Record<string, any>;
 export async function readState<T>(id:string, initial:T):Promise<T> {
   if(remote){ const {data,error}=await remote.from("dioka_app_state").select("value").eq("key",id).maybeSingle(); if(error)throw new Error("Database unavailable. Check migrations and server credentials."); return data ? data.value as T : structuredClone(initial); }
   const row=(await database()).prepare("SELECT value FROM app_state WHERE key=?").get(id) as {value:string}|undefined; return row ? JSON.parse(row.value) as T : structuredClone(initial);
 }
 /** An atomic transaction over a bounded set of independent records. No process-local lock is used in cloud mode. */
-export async function atomicStates<R>(initial:Record<string,unknown>, change:(rows:Record<string,any>)=>R):Promise<R> {
+export async function atomicStates<R>(initial:Record<string,unknown>, change:(rows:MutableStateRows)=>R):Promise<R> {
   const ids=Object.keys(initial).sort(); if(!ids.length||ids.length>50)throw new Error("Invalid transaction size.");
   if(remote){
     for(let attempt=0;attempt<16;attempt++){
       const {data,error}=await remote.from("dioka_app_state").select("key,value,version").in("key",ids); if(error)throw new Error("Database unavailable.");
       const found=new Map((data as Row[]).map(row=>[row.key,row]));
-      const values:Record<string,any>={}; for(const id of ids)values[id]=structuredClone(found.has(id)?found.get(id)!.value:initial[id]);
+      const values:MutableStateRows={}; for(const id of ids)values[id]=structuredClone(found.has(id)?found.get(id)!.value:initial[id]);
       const result=change(values);
       const {data:committed,error:writeError}=await remote.rpc("dioka_compare_set",{p_changes:ids.map(id=>({key:id,value:values[id],expected:found.get(id)?.version ?? -1}))});
       if(writeError)throw new Error("Database transaction failed. Check the scalability migration."); if(committed)return result;
@@ -54,7 +57,7 @@ export async function atomicStates<R>(initial:Record<string,unknown>, change:(ro
   }
   const db=await database(); db.exec("BEGIN IMMEDIATE");
   try {
-    const values:Record<string,any>={}; for(const id of ids){const row=db.prepare("SELECT value FROM app_state WHERE key=?").get(id) as {value:string}|undefined; values[id]=row?JSON.parse(row.value):structuredClone(initial[id]);}
+    const values:MutableStateRows={}; for(const id of ids){const row=db.prepare("SELECT value FROM app_state WHERE key=?").get(id) as {value:string}|undefined; values[id]=row?JSON.parse(row.value):structuredClone(initial[id]);}
     const result=change(values), now=new Date().toISOString();
     for(const id of ids)db.prepare("INSERT INTO app_state(key,value,version,updated_at) VALUES(?,?,1,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,version=app_state.version+1,updated_at=excluded.updated_at").run(id,JSON.stringify(values[id]),now);
     db.exec("COMMIT");return result;
@@ -66,7 +69,7 @@ export async function deleteState(id:string){if(remote){const {error}=await remo
 export async function listStates<T>(prefix:string,options:{limit?:number;userId?:string;before?:string}={}){
   const limit=Math.min(1000,Math.max(1,options.limit||100));
   if(remote){let query=remote.from("dioka_app_state").select("key,value,updated_at").like("key",prefix+"%").order("updated_at",{ascending:false}).order("key",{ascending:false}).limit(limit);if(options.userId)query=query.eq("value->>userId",options.userId);if(options.before)query=query.lt("updated_at",options.before);const {data,error}=await query;if(error)throw new Error("Could not load records.");return data.map(row=>({key:row.key,value:row.value as T,updatedAt:row.updated_at}));}
-  let sql="SELECT key,value,updated_at FROM app_state WHERE key LIKE ?",args:(string|number)[]=[prefix+"%"];
+  let sql="SELECT key,value,updated_at FROM app_state WHERE key LIKE ?";const args:(string|number)[]=[prefix+"%"];
   if(options.userId){sql+=" AND json_extract(value,'$.userId')=?";args.push(options.userId)}if(options.before){sql+=" AND updated_at<?";args.push(options.before)}sql+=" ORDER BY updated_at DESC,key DESC LIMIT ?";args.push(limit);
   return ((await database()).prepare(sql).all(...args) as {key:string;value:string;updated_at:string}[]).map(row=>({key:row.key,value:JSON.parse(row.value) as T,updatedAt:row.updated_at}));
 }
